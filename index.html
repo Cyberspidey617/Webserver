@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SecureChat — Java TLS Bidirectional Chat</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&family=Bebas+Neue&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg:     #060810;
+  --panel:  #0b0e18;
+  --border: #161b2e;
+  --accent: #4ade80;
+  --blue:   #38bdf8;
+  --amber:  #fbbf24;
+  --red:    #f87171;
+  --muted:  #334155;
+  --text:   #94a3b8;
+  --bright: #e2e8f0;
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'IBM Plex Mono', monospace;
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+/* ── grid bg ── */
+body::before {
+  content: '';
+  position: fixed; inset: 0;
+  background-image:
+    linear-gradient(rgba(74,222,128,0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(74,222,128,0.03) 1px, transparent 1px);
+  background-size: 40px 40px;
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* ── hero ── */
+.hero {
+  position: relative;
+  z-index: 1;
+  text-align: center;
+  padding: 56px 24px 32px;
+}
+
+.lock-ring {
+  width: 72px; height: 72px;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 2rem;
+  margin-bottom: 20px;
+  box-shadow: 0 0 30px rgba(74,222,128,0.2), inset 0 0 20px rgba(74,222,128,0.05);
+  animation: pulse 3s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%,100% { box-shadow: 0 0 30px rgba(74,222,128,0.2), inset 0 0 20px rgba(74,222,128,0.05); }
+  50%      { box-shadow: 0 0 50px rgba(74,222,128,0.4), inset 0 0 30px rgba(74,222,128,0.1); }
+}
+
+h1 {
+  font-family: 'Bebas Neue', sans-serif;
+  font-size: clamp(2.8rem, 7vw, 5rem);
+  letter-spacing: 0.08em;
+  color: var(--bright);
+  line-height: 1;
+  margin-bottom: 10px;
+}
+
+h1 span { color: var(--accent); }
+
+.tagline {
+  font-size: 0.72rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 28px;
+}
+
+.badges {
+  display: flex; gap: 10px; justify-content: center; flex-wrap: wrap;
+  margin-bottom: 48px;
+}
+
+.badge {
+  font-size: 0.65rem;
+  letter-spacing: 0.1em;
+  padding: 4px 12px;
+  border-radius: 4px;
+  border: 1px solid;
+  text-transform: uppercase;
+}
+
+.badge-g { color: var(--accent); border-color: rgba(74,222,128,0.3); background: rgba(74,222,128,0.07); }
+.badge-b { color: var(--blue);   border-color: rgba(56,189,248,0.3); background: rgba(56,189,248,0.07); }
+.badge-a { color: var(--amber);  border-color: rgba(251,191,36,0.3); background: rgba(251,191,36,0.07); }
+
+/* ── demo section ── */
+.demo-wrap {
+  position: relative; z-index: 1;
+  max-width: 1140px;
+  margin: 0 auto 60px;
+  padding: 0 20px;
+}
+
+.demo-label {
+  font-size: 0.65rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--muted);
+  text-align: center;
+  margin-bottom: 16px;
+}
+
+.terminals {
+  display: grid;
+  grid-template-columns: 1fr 60px 1fr;
+  gap: 0;
+  align-items: start;
+}
+
+/* middle column — server arrow column */
+.server-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 56px;
+  gap: 0;
+}
+
+.flow-pill {
+  font-size: 0.55rem;
+  letter-spacing: 0.1em;
+  text-align: center;
+  padding: 3px 0;
+  width: 56px;
+  opacity: 0;
+  transition: opacity 0.4s;
+}
+
+.flow-pill.active { opacity: 1; }
+.flow-pill.right { color: var(--accent); }
+.flow-pill.left  { color: var(--blue); }
+
+.flow-pill .arr { font-size: 1rem; display: block; }
+
+/* ── terminal ── */
+.terminal {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px rgba(255,255,255,0.03), 0 20px 50px rgba(0,0,0,0.6);
+}
+
+.term-bar {
+  background: #0d1117;
+  border-bottom: 1px solid var(--border);
+  padding: 10px 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.dots { display: flex; gap: 6px; }
+.dot  { width: 11px; height: 11px; border-radius: 50%; }
+.dot.r { background: #ff5f57; }
+.dot.y { background: #febc2e; }
+.dot.g { background: #28c840; }
+
+.term-name {
+  flex: 1;
+  font-size: 0.68rem;
+  color: var(--muted);
+  text-align: center;
+}
+
+.conn-pill {
+  font-size: 0.58rem;
+  padding: 2px 8px;
+  border-radius: 20px;
+  letter-spacing: 0.08em;
+}
+
+.conn-green { background: rgba(74,222,128,0.15); color: var(--accent); border: 1px solid rgba(74,222,128,0.3); }
+.conn-blue  { background: rgba(56,189,248,0.15); color: var(--blue);   border: 1px solid rgba(56,189,248,0.3); }
+
+.term-body {
+  padding: 16px;
+  height: 460px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+/* message types */
+.msg {
+  font-size: 0.75rem;
+  line-height: 1.6;
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 0.25s, transform 0.25s;
+  padding: 1px 0;
+}
+
+.msg.show { opacity: 1; transform: none; }
+
+.msg-sys    { color: var(--muted); font-style: italic; }
+.msg-server { color: var(--amber); }
+.msg-you    { color: var(--accent); }
+.msg-other  { color: var(--blue); }
+.msg-prompt { color: var(--muted); }
+.msg-input  { color: var(--bright); }
+
+.cursor {
+  display: inline-block;
+  width: 7px; height: 14px;
+  background: var(--accent);
+  animation: blink 1s step-end infinite;
+  vertical-align: middle;
+  margin-left: 2px;
+}
+
+@keyframes blink { 0%,100%{opacity:1} 50%{opacity:0} }
+
+/* ── code section ── */
+.code-section {
+  position: relative; z-index: 1;
+  max-width: 1140px;
+  margin: 0 auto 60px;
+  padding: 0 20px;
+}
+
+.section-head {
+  font-family: 'Bebas Neue', sans-serif;
+  font-size: 1.6rem;
+  letter-spacing: 0.1em;
+  color: var(--bright);
+  margin-bottom: 20px;
+}
+
+.section-head span { color: var(--accent); }
+
+.code-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+
+.code-card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.code-header {
+  background: #0d1117;
+  border-bottom: 1px solid var(--border);
+  padding: 12px 20px;
+  display: flex; align-items: center; gap: 12px;
+}
+
+.code-title { font-size: 0.75rem; color: var(--bright); font-weight: 700; }
+.code-sub   { font-size: 0.62rem; color: var(--muted); margin-left: auto; }
+
+pre {
+  padding: 20px;
+  font-size: 0.7rem;
+  line-height: 1.8;
+  overflow-x: auto;
+  color: var(--text);
+  scrollbar-width: thin;
+}
+
+.kw   { color: #c792ea; }
+.cls  { color: #82aaff; }
+.str  { color: #c3e88d; }
+.cmt  { color: #546e7a; font-style: italic; }
+.fn   { color: var(--amber); }
+.num  { color: #f78c6c; }
+
+/* ── steps ── */
+.steps-section {
+  position: relative; z-index: 1;
+  max-width: 1140px;
+  margin: 0 auto 80px;
+  padding: 0 20px;
+}
+
+.steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
+
+.step {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 24px 20px;
+  position: relative;
+}
+
+.step-num {
+  font-family: 'Bebas Neue', sans-serif;
+  font-size: 2.5rem;
+  color: rgba(74,222,128,0.15);
+  line-height: 1;
+  margin-bottom: 8px;
+}
+
+.step-title { font-size: 0.8rem; font-weight: 700; color: var(--bright); margin-bottom: 8px; }
+
+.step-body { font-size: 0.68rem; line-height: 1.7; color: var(--text); }
+
+.step code {
+  background: rgba(74,222,128,0.1);
+  color: var(--accent);
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 0.65rem;
+}
+
+/* footer */
+footer {
+  position: relative; z-index: 1;
+  text-align: center;
+  padding: 32px;
+  border-top: 1px solid var(--border);
+  font-size: 0.65rem;
+  color: var(--muted);
+  letter-spacing: 0.1em;
+}
+
+footer a { color: var(--accent); text-decoration: none; }
+
+@media (max-width: 720px) {
+  .terminals { grid-template-columns: 1fr; }
+  .server-col { display: none; }
+  .code-grid { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+
+<!-- HERO -->
+<div class="hero">
+  <div class="lock-ring">🔒</div>
+  <h1>Secure<span>Chat</span></h1>
+  <p class="tagline">Java · TLS 1.3 · Bidirectional · Multi-client</p>
+  <div class="badges">
+    <span class="badge badge-g">TLS Encrypted</span>
+    <span class="badge badge-b">Bidirectional</span>
+    <span class="badge badge-a">Multi-client Broadcast</span>
+    <span class="badge badge-g">javax.net.ssl</span>
+    <span class="badge badge-b">Port 8443</span>
+  </div>
+</div>
+
+<!-- DEMO -->
+<div class="demo-wrap">
+  <p class="demo-label">Live simulation — two clients chatting over TLS</p>
+  <div class="terminals">
+
+    <!-- Alice -->
+    <div class="terminal">
+      <div class="term-bar">
+        <div class="dots"><div class="dot r"></div><div class="dot y"></div><div class="dot g"></div></div>
+        <div class="term-name">SecureChatClient — Alice</div>
+        <span class="conn-pill conn-green">● TLS</span>
+      </div>
+      <div class="term-body" id="alice"></div>
+    </div>
+
+    <!-- middle arrows -->
+    <div class="server-col" id="arrows"></div>
+
+    <!-- Bob -->
+    <div class="terminal">
+      <div class="term-bar">
+        <div class="dots"><div class="dot r"></div><div class="dot y"></div><div class="dot g"></div></div>
+        <div class="term-name">SecureChatClient — Bob</div>
+        <span class="conn-pill conn-blue">● TLS</span>
+      </div>
+      <div class="term-body" id="bob"></div>
+    </div>
+
+  </div>
+</div>
+
+<!-- HOW TO USE -->
+<div class="steps-section">
+  <div class="section-head">Get <span>Running</span></div>
+  <div class="steps">
+    <div class="step">
+      <div class="step-num">01</div>
+      <div class="step-title">Clone the repo</div>
+      <div class="step-body">
+        <code>git clone https://github.com/YOUR_USER/secure-chat.git</code><br><br>
+        Then navigate into the <code>src/</code> directory.
+      </div>
+    </div>
+    <div class="step">
+      <div class="step-num">02</div>
+      <div class="step-title">Generate keystore</div>
+      <div class="step-body">
+        Run <code>keytool</code> to create a self-signed certificate:<br><br>
+        <code>keytool -genkeypair -alias chat -keyalg RSA -keysize 2048 -validity 365 -keystore keystore.jks -storepass password</code>
+      </div>
+    </div>
+    <div class="step">
+      <div class="step-num">03</div>
+      <div class="step-title">Compile</div>
+      <div class="step-body">
+        <code>javac SecureChatServer.java</code><br>
+        <code>javac SecureChatClient.java</code><br><br>
+        Requires Java 11+. No external dependencies.
+      </div>
+    </div>
+    <div class="step">
+      <div class="step-num">04</div>
+      <div class="step-title">Run & chat</div>
+      <div class="step-body">
+        Terminal 1: <code>java SecureChatServer</code><br><br>
+        Terminal 2+: <code>java SecureChatClient</code><br><br>
+        Each client gets a nickname prompt. Messages broadcast to all others.
+      </div>
+    </div>
+    <div class="step">
+      <div class="step-num">05</div>
+      <div class="step-title">Host demo on GitHub Pages</div>
+      <div class="step-body">
+        Push to GitHub, then enable Pages from <code>Settings → Pages → Branch: main / docs</code>. This page lives in <code>docs/index.html</code>.
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- CODE SNIPPETS -->
+<div class="code-section">
+  <div class="section-head">How it <span>Works</span></div>
+  <div class="code-grid">
+
+    <div class="code-card">
+      <div class="code-header">
+        <div class="code-title">SecureChatServer.java</div>
+        <div class="code-sub">broadcast to all clients</div>
+      </div>
+      <pre><span class="cmt">// Each accepted connection gets its own thread</span>
+<span class="kw">while</span> (<span class="kw">true</span>) {
+  SSLSocket client = (SSLSocket) serverSocket.<span class="fn">accept</span>();
+  pool.<span class="fn">execute</span>(<span class="kw">new</span> <span class="cls">ClientHandler</span>(client));
+}
+
+<span class="cmt">// Broadcast to every client except sender</span>
+<span class="kw">static void</span> <span class="fn">broadcast</span>(String msg, PrintWriter sender) {
+  <span class="kw">for</span> (PrintWriter c : clients)
+    <span class="kw">if</span> (c != sender) c.<span class="fn">println</span>(msg);
+}
+
+<span class="cmt">// Inside ClientHandler.run():</span>
+String line;
+<span class="kw">while</span> ((line = in.<span class="fn">readLine</span>()) != <span class="kw">null</span>) {
+  <span class="fn">broadcast</span>(<span class="str">"["</span> + nickname + <span class="str">"] "</span> + line, out);
+  out.<span class="fn">println</span>(<span class="str">"[you] "</span> + line); <span class="cmt">// echo to sender</span>
+}</pre>
+    </div>
+
+    <div class="code-card">
+      <div class="code-header">
+        <div class="code-title">SecureChatClient.java</div>
+        <div class="code-sub">reader thread + send loop</div>
+      </div>
+      <pre><span class="cmt">// Reader thread: prints arriving messages</span>
+<span class="cls">Thread</span> reader = <span class="kw">new</span> <span class="cls">Thread</span>(() -> {
+  String line;
+  <span class="kw">while</span> ((line = in.<span class="fn">readLine</span>()) != <span class="kw">null</span>)
+    <span class="cls">System</span>.out.<span class="fn">println</span>(line);
+});
+reader.<span class="fn">setDaemon</span>(<span class="kw">true</span>);
+reader.<span class="fn">start</span>();
+
+<span class="cmt">// Main thread: sends keyboard input</span>
+<span class="kw">while</span> (keyboard.<span class="fn">hasNextLine</span>()) {
+  String msg = keyboard.<span class="fn">nextLine</span>();
+  <span class="kw">if</span> (msg.<span class="fn">equalsIgnoreCase</span>(<span class="str">"/quit"</span>)) <span class="kw">break</span>;
+  <span class="kw">if</span> (!msg.<span class="fn">isBlank</span>()) out.<span class="fn">println</span>(msg);
+}</pre>
+    </div>
+
+  </div>
+</div>
+
+<footer>
+  SecureChat · Java TLS Demo ·
+  <a href="https://github.com/YOUR_USER/secure-chat">github.com/YOUR_USER/secure-chat</a>
+  &nbsp;·&nbsp; MIT License
+</footer>
+
+<script>
+// ── Chat simulation ───────────────────────────────────────────────────────────
+const A = document.getElementById('alice');
+const B = document.getElementById('bob');
+const arrowCol = document.getElementById('arrows');
+
+// Build arrow indicators
+function makeArrow(dir, label) {
+  const pill = document.createElement('div');
+  pill.className = 'flow-pill ' + dir;
+  pill.innerHTML = `<span class="arr">${dir === 'right' ? '→' : '←'}</span>${label}`;
+  arrowCol.appendChild(pill);
+  return pill;
+}
+
+function addMsg(container, cls, text, delay) {
+  return new Promise(res => {
+    setTimeout(() => {
+      const d = document.createElement('div');
+      d.className = 'msg ' + cls;
+      d.textContent = text;
+      container.appendChild(d);
+      requestAnimationFrame(() => { d.classList.add('show'); });
+      container.scrollTop = container.scrollHeight;
+      res();
+    }, delay);
+  });
+}
+
+function flashArrow(dir, label, delay) {
+  setTimeout(() => {
+    const p = makeArrow(dir, label);
+    p.classList.add('active');
+    setTimeout(() => { p.style.opacity = '0'; setTimeout(() => p.remove(), 400); }, 1200);
+  }, delay);
+}
+
+const script = [
+  // connect & handshake
+  { t: 200,  side: 'A', cls: 'msg-prompt',  text: 'Enter your nickname: Alice' },
+  { t: 600,  side: 'A', cls: 'msg-sys',     text: '══ Connected — TLSv1.3 / TLS_AES_256_GCM_SHA384 ══' },
+  { t: 800,  side: 'B', cls: 'msg-prompt',  text: 'Enter your nickname: Bob' },
+  { t: 1100, side: 'B', cls: 'msg-sys',     text: '══ Connected — TLSv1.3 / TLS_AES_256_GCM_SHA384 ══' },
+
+  { t: 1400, side: 'A', cls: 'msg-server',  text: '[SERVER] Welcome, Alice! You are connected via TLSv1.3.' },
+  { t: 1600, side: 'B', cls: 'msg-server',  text: '[SERVER] Welcome, Bob! You are connected via TLSv1.3.' },
+  { t: 1800, side: 'B', cls: 'msg-server',  text: '[SERVER] Alice joined the chat.' },
+
+  // alice → bob
+  { t: 2600, side: 'A', cls: 'msg-input',   text: '> Hey Bob! Can you hear me?' },
+  { t: 2900, side: 'A', cls: 'msg-you',     text: '[you] Hey Bob! Can you hear me?' },
+  { t: 3200, side: 'B', cls: 'msg-other',   text: '[Alice] Hey Bob! Can you hear me?', arrow: { dir: 'right', label: '→ msg' } },
+
+  // bob → alice
+  { t: 4200, side: 'B', cls: 'msg-input',   text: '> Loud and clear! This is encrypted, right?' },
+  { t: 4500, side: 'B', cls: 'msg-you',     text: '[you] Loud and clear! This is encrypted, right?' },
+  { t: 4800, side: 'A', cls: 'msg-other',   text: '[Bob] Loud and clear! This is encrypted, right?', arrow: { dir: 'left', label: '← msg' } },
+
+  // alice → bob
+  { t: 5700, side: 'A', cls: 'msg-input',   text: '> Yep — TLS 1.3, AES-256. All traffic is ciphertext 🔒' },
+  { t: 6000, side: 'A', cls: 'msg-you',     text: '[you] Yep — TLS 1.3, AES-256. All traffic is ciphertext 🔒' },
+  { t: 6300, side: 'B', cls: 'msg-other',   text: '[Alice] Yep — TLS 1.3, AES-256. All traffic is ciphertext 🔒', arrow: { dir: 'right', label: '→ msg' } },
+
+  // bob → alice
+  { t: 7200, side: 'B', cls: 'msg-input',   text: '> Awesome. Best Java chat demo ever 🚀' },
+  { t: 7500, side: 'B', cls: 'msg-you',     text: '[you] Awesome. Best Java chat demo ever 🚀' },
+  { t: 7800, side: 'A', cls: 'msg-other',   text: '[Bob] Awesome. Best Java chat demo ever 🚀', arrow: { dir: 'left', label: '← msg' } },
+
+  // alice leaves
+  { t: 8800, side: 'A', cls: 'msg-input',   text: '> /quit' },
+  { t: 9100, side: 'A', cls: 'msg-sys',     text: '[CLIENT] Disconnecting...' },
+  { t: 9100, side: 'A', cls: 'msg-sys',     text: '[CLIENT] Connection closed. Goodbye!' },
+  { t: 9500, side: 'B', cls: 'msg-server',  text: '[SERVER] Alice left the chat.' },
+];
+
+script.forEach(ev => {
+  const container = ev.side === 'A' ? A : B;
+  if (ev.arrow) flashArrow(ev.arrow.dir, ev.arrow.label, ev.t - 200);
+  addMsg(container, ev.cls, ev.text, ev.t);
+});
+
+// blink cursor in server terminal
+</script>
+</body>
+</html>
